@@ -1,5 +1,4 @@
-
-const API_URL = "YOUR_WORKER_URL/chat";
+const API_URL = "https://jaypro-ai-backend.jassonjulius475.workers.dev/chat";
 
 const chatBox = document.getElementById("chatBox");
 const userInput = document.getElementById("userInput");
@@ -14,21 +13,18 @@ let recognition = null;
 
 function addMessage(message, type) {
   const div = document.createElement("div");
-
-  div.className =
-    type === "user" ? "user-message" : "bot-message";
-
+  div.className = type === "user" ? "user-message" : "bot-message";
   div.textContent = message;
-
   chatBox.appendChild(div);
   chatBox.scrollTop = chatBox.scrollHeight;
 }
 
 function speak(message) {
+  if (!("speechSynthesis" in window)) return;
+
   speechSynthesis.cancel();
 
   const speech = new SpeechSynthesisUtterance(message);
-
   speech.lang = language.value;
   speech.rate = 1;
   speech.pitch = 1;
@@ -46,14 +42,11 @@ function speak(message) {
 
 async function askRobot() {
   const question = userInput.value.trim();
-
   if (!question) return;
 
   addMessage(question, "user");
-
   userInput.value = "";
   robotStatus.textContent = "Thinking...";
-
   sendBtn.disabled = true;
 
   try {
@@ -69,11 +62,11 @@ async function askRobot() {
       })
     });
 
-    if (!response.ok) {
-      throw new Error("AI service unavailable");
-    }
-
     const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "AI service unavailable");
+    }
 
     if (!data.reply) {
       throw new Error("No answer received");
@@ -87,8 +80,9 @@ async function askRobot() {
     conversation = conversation.slice(-12);
 
     addMessage(data.reply, "bot");
-
     speak(data.reply);
+
+    robotStatus.textContent = "Ready to talk.";
 
   } catch (error) {
     addMessage(
@@ -97,7 +91,7 @@ async function askRobot() {
     );
 
     robotStatus.textContent = "Connection problem.";
-    console.error(error);
+    console.error("Robot error:", error);
 
   } finally {
     sendBtn.disabled = false;
@@ -120,7 +114,6 @@ const SpeechRecognition =
   window.webkitSpeechRecognition;
 
 if (SpeechRecognition) {
-
   recognition = new SpeechRecognition();
 
   recognition.continuous = false;
@@ -132,9 +125,7 @@ if (SpeechRecognition) {
   };
 
   recognition.onresult = (event) => {
-    userInput.value =
-      event.results[0][0].transcript;
-
+    userInput.value = event.results[0][0].transcript;
     askRobot();
   };
 
@@ -148,7 +139,12 @@ if (SpeechRecognition) {
 
   micBtn.addEventListener("click", () => {
     recognition.lang = language.value;
-    recognition.start();
+
+    try {
+      recognition.start();
+    } catch (error) {
+      robotStatus.textContent = "Microphone is busy.";
+    }
   });
 
 } else {
