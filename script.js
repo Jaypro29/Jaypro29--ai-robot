@@ -24,7 +24,15 @@ const understandImageStatus = document.getElementById("understandImageStatus");
 const imageAnswer = document.getElementById("imageAnswer");
 
 let conversationHistory = [];
+
 let selectedImageData = null;
+let currentImageData = null;
+
+let imageConversationHistory = [];
+let imageEditHistory = [];
+
+let editResultContainer = null;
+let editResultImage = null;
 
 const SpeechRecognition =
   window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -32,10 +40,13 @@ const SpeechRecognition =
 let recognition = null;
 let activeVoiceTarget = null;
 
+
+// 1. NORMAL CHAT
 function addMessage(message, sender) {
   const element = document.createElement("div");
   element.className =
     sender === "user" ? "user-message" : "bot-message";
+
   element.textContent = message;
   chatBox.appendChild(element);
   chatBox.scrollTop = chatBox.scrollHeight;
@@ -83,8 +94,14 @@ async function askRobot() {
     });
 
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Chat failed.");
-    if (!data.reply) throw new Error("No answer returned.");
+
+    if (!response.ok) {
+      throw new Error(data.error || "Chat failed.");
+    }
+
+    if (!data.reply) {
+      throw new Error("No answer returned.");
+    }
 
     addMessage(data.reply, "bot");
 
@@ -92,6 +109,7 @@ async function askRobot() {
       {role: "user", content: message},
       {role: "assistant", content: data.reply}
     );
+
     conversationHistory = conversationHistory.slice(-10);
 
     robotStatus.textContent = "JAYPRO AI is ready.";
@@ -111,7 +129,8 @@ userInput.addEventListener("keydown", event => {
   if (event.key === "Enter") askRobot();
 });
 
-// VOICE INPUT FOR ANY TEXT BOX
+
+// 2. VOICE INPUT
 function startVoiceInput(target, button, statusElement) {
   if (!SpeechRecognition) {
     statusElement.textContent =
@@ -173,17 +192,14 @@ function startVoiceInput(target, button, statusElement) {
   recognition.start();
 }
 
-// CHAT MICROPHONE
 micBtn.addEventListener("click", () => {
   startVoiceInput(userInput, micBtn, robotStatus);
 });
 
-// IMAGE PROMPT MICROPHONE
 imageMicBtn.addEventListener("click", () => {
   startVoiceInput(imagePrompt, imageMicBtn, imageStatus);
 });
 
-// IMAGE QUESTION MICROPHONE
 questionMicBtn.addEventListener("click", () => {
   startVoiceInput(
     imageQuestion,
@@ -192,7 +208,8 @@ questionMicBtn.addEventListener("click", () => {
   );
 });
 
-// CREATE IMAGE
+
+// 3. CREATE IMAGE
 generateImageBtn.addEventListener("click", async () => {
   const prompt = imagePrompt.value.trim();
 
@@ -214,8 +231,13 @@ generateImageBtn.addEventListener("click", async () => {
 
     const data = await response.json();
 
-    if (!response.ok) throw new Error(data.error || "Generation failed.");
-    if (!data.image) throw new Error("No image returned.");
+    if (!response.ok) {
+      throw new Error(data.error || "Generation failed.");
+    }
+
+    if (!data.image) {
+      throw new Error("No image returned.");
+    }
 
     generatedImage.src = data.image;
     generatedImage.style.display = "block";
@@ -228,20 +250,192 @@ generateImageBtn.addEventListener("click", async () => {
   }
 });
 
-// SELECT IMAGE
+
+// 4. CREATE EDITED IMAGE RESULT AREA
+function createEditResultArea() {
+  if (editResultContainer) return;
+
+  editResultContainer = document.createElement("div");
+
+  editResultContainer.style.marginTop = "15px";
+  editResultContainer.style.width = "100%";
+  editResultContainer.style.display = "none";
+
+  const heading = document.createElement("p");
+  heading.textContent = "EDITED IMAGE RESULT";
+  heading.style.fontWeight = "bold";
+  heading.style.marginBottom = "8px";
+
+  editResultImage = document.createElement("img");
+  editResultImage.alt = "JAYPRO AI edited image";
+  editResultImage.style.display = "block";
+  editResultImage.style.width = "100%";
+  editResultImage.style.maxWidth = "100%";
+  editResultImage.style.height = "auto";
+  editResultImage.style.borderRadius = "10px";
+
+  editResultContainer.appendChild(heading);
+  editResultContainer.appendChild(editResultImage);
+
+  imagePreview.insertAdjacentElement(
+    "afterend",
+    editResultContainer
+  );
+}
+
+
+// 5. PREPARE SMALL IMAGE FOR EDITING
+async function prepareImageForEditing(dataUrl) {
+  const response = await fetch(dataUrl);
+  const blob = await response.blob();
+
+  let bitmap;
+
+  if ("createImageBitmap" in window) {
+    bitmap = await createImageBitmap(blob);
+  } else {
+    bitmap = await new Promise((resolve, reject) => {
+      const image = new Image();
+
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = dataUrl;
+    });
+  }
+
+  const maxDimension = 512;
+
+  const scale = Math.min(
+    1,
+    maxDimension / Math.max(bitmap.width, bitmap.height)
+  );
+
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+
+  const context = canvas.getContext("2d");
+
+  context.drawImage(bitmap, 0, 0, width, height);
+
+  if (bitmap.close) bitmap.close();
+
+  return canvas.toDataURL("image/jpeg", 0.88);
+}
+
+
+// 6. DETECT WHETHER THE USER WANTS IMAGE EDITING
+function isImageEditingRequest(text) {
+  const value = text.toLowerCase().trim();
+
+  const editingWords =
+    /\b(edit|change|replace|remove|delete|add|make|turn|convert|recolor|redesign|transform|improve|modify)\b|badilisha|hariri|ibadilishe|geuza|ondoa|futa|ongeza|weka|ifanye|tengeneza upya|boresha|badili/i;
+
+  const projectionWords =
+    /isometric|orthographic|projection|mchoro wa mbele|mchoro wa pembeni|mchoro wa juu/i;
+
+  return editingWords.test(value) ||
+    (projectionWords.test(value) &&
+      /kuwa|iwe|badilisha|geuza|convert|turn|make|change/i.test(value));
+}
+
+
+// 7. EDIT IMAGE
+async function editSelectedImage(prompt) {
+  if (!currentImageData) {
+    throw new Error("Please select an image first.");
+  }
+
+  understandImageBtn.disabled = true;
+  understandImageStatus.textContent =
+    "JAYPRO AI is editing your image...";
+
+  createEditResultArea();
+
+  try {
+    const smallImage =
+      await prepareImageForEditing(currentImageData);
+
+    const response = await fetch(API_URL + "/edit-image", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        image: smallImage,
+        prompt: prompt,
+        history: imageEditHistory
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Image editing failed.");
+    }
+
+    if (!data.image) {
+      throw new Error("No edited image was returned.");
+    }
+
+    // Save the latest edited image for the next edit.
+    currentImageData = data.image;
+
+    // Display the new result below the original image.
+    editResultImage.src = data.image;
+    editResultContainer.style.display = "block";
+
+    imageEditHistory.push({
+      role: "user",
+      content: prompt
+    });
+
+    imageEditHistory = imageEditHistory.slice(-5);
+
+    understandImageStatus.textContent =
+      "Your edited image is ready.";
+
+    speak("Your edited image is ready.");
+
+  } catch (error) {
+    understandImageStatus.textContent =
+      "Editing error: " + error.message;
+  } finally {
+    understandImageBtn.disabled = false;
+  }
+}
+
+
+// 8. SELECT IMAGE
 imageFile.addEventListener("change", () => {
   const file = imageFile.files[0];
 
   selectedImageData = null;
+  currentImageData = null;
+
+  imageConversationHistory = [];
+  imageEditHistory = [];
+
   imagePreview.style.display = "none";
   imageAnswer.style.display = "none";
 
+  if (editResultContainer) {
+    editResultContainer.style.display = "none";
+  }
+
   if (!file) return;
 
-  const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+  const allowedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+  ];
 
   if (!allowedTypes.includes(file.type)) {
-    understandImageStatus.textContent = "Choose JPG, PNG or WEBP.";
+    understandImageStatus.textContent =
+      "Choose JPG, PNG or WEBP.";
+
     imageFile.value = "";
     return;
   }
@@ -249,6 +443,7 @@ imageFile.addEventListener("change", () => {
   if (file.size > 3.5 * 1024 * 1024) {
     understandImageStatus.textContent =
       "Choose an image smaller than 3.5 MB.";
+
     imageFile.value = "";
     return;
   }
@@ -257,30 +452,48 @@ imageFile.addEventListener("change", () => {
 
   reader.onload = () => {
     selectedImageData = reader.result;
+    currentImageData = reader.result;
+
     imagePreview.src = selectedImageData;
     imagePreview.style.display = "block";
-    understandImageStatus.textContent = "Image selected. Ask your question.";
+
+    understandImageStatus.textContent =
+      "Image selected. Ask your question or give editing instructions.";
   };
 
   reader.onerror = () => {
-    understandImageStatus.textContent = "Could not read the image.";
+    understandImageStatus.textContent =
+      "Could not read the image.";
   };
 
   reader.readAsDataURL(file);
 });
 
-// ANALYZE IMAGE
+
+// 9. ANALYZE IMAGE OR EDIT IMAGE
 understandImageBtn.addEventListener("click", async () => {
-  if (!selectedImageData) {
-    understandImageStatus.textContent = "Please select an image first.";
+  if (!selectedImageData || !currentImageData) {
+    understandImageStatus.textContent =
+      "Please select an image first.";
+
     return;
   }
 
   const question = imageQuestion.value.trim() ||
     "Describe this image in simple language.";
 
+  // If the instruction requests editing, use the editing model.
+  if (isImageEditingRequest(question)) {
+    await editSelectedImage(question);
+    return;
+  }
+
+  // Otherwise, ask a question about the selected image.
   understandImageBtn.disabled = true;
-  understandImageStatus.textContent = "Analyzing your image...";
+
+  understandImageStatus.textContent =
+    "Analyzing your image...";
+
   imageAnswer.style.display = "none";
 
   try {
@@ -288,19 +501,36 @@ understandImageBtn.addEventListener("click", async () => {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({
-        image: selectedImageData,
-        question
+        image: currentImageData,
+        question: question,
+        history: imageConversationHistory
       })
     });
 
     const data = await response.json();
 
-    if (!response.ok) throw new Error(data.error || "Analysis failed.");
-    if (!data.answer) throw new Error("No answer returned.");
+    if (!response.ok) {
+      throw new Error(data.error || "Analysis failed.");
+    }
+
+    if (!data.answer) {
+      throw new Error("No answer returned.");
+    }
 
     imageAnswer.textContent = data.answer;
     imageAnswer.style.display = "block";
-    understandImageStatus.textContent = "Analysis completed.";
+
+    imageConversationHistory.push(
+      {role: "user", content: question},
+      {role: "assistant", content: data.answer}
+    );
+
+    imageConversationHistory =
+      imageConversationHistory.slice(-8);
+
+    understandImageStatus.textContent =
+      "Analysis completed.";
+
     speak(data.answer);
 
   } catch (error) {
@@ -311,8 +541,12 @@ understandImageBtn.addEventListener("click", async () => {
   }
 });
 
+
+// 10. LANGUAGE
 language.addEventListener("change", () => {
-  if (recognition) recognition.lang = language.value;
+  if (recognition) {
+    recognition.lang = language.value;
+  }
 });
 
 robotStatus.textContent = "Hello! JAYPRO AI is ready.";
