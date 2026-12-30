@@ -9,47 +9,44 @@ const micBtn = document.getElementById("micBtn");
 const stopBtn = document.getElementById("stopBtn");
 const robotStatus = document.getElementById("robotStatus");
 
-// IMAGE GENERATION ELEMENTS
 const imagePrompt = document.getElementById("imagePrompt");
+const imageMicBtn = document.getElementById("imageMicBtn");
 const generateImageBtn = document.getElementById("generateImageBtn");
 const imageStatus = document.getElementById("imageStatus");
 const generatedImage = document.getElementById("generatedImage");
 
-// IMAGE UNDERSTANDING ELEMENTS
 const imageFile = document.getElementById("imageFile");
 const imagePreview = document.getElementById("imagePreview");
 const imageQuestion = document.getElementById("imageQuestion");
+const questionMicBtn = document.getElementById("questionMicBtn");
 const understandImageBtn = document.getElementById("understandImageBtn");
 const understandImageStatus = document.getElementById("understandImageStatus");
 const imageAnswer = document.getElementById("imageAnswer");
 
 let conversationHistory = [];
 let selectedImageData = null;
+
+const SpeechRecognition =
+  window.SpeechRecognition || window.webkitSpeechRecognition;
+
 let recognition = null;
+let activeVoiceTarget = null;
 
-// DISPLAY A MESSAGE IN THE CHAT
 function addMessage(message, sender) {
-  const messageElement = document.createElement("div");
-
-  messageElement.className =
+  const element = document.createElement("div");
+  element.className =
     sender === "user" ? "user-message" : "bot-message";
-
-  messageElement.textContent = message;
-  chatBox.appendChild(messageElement);
-
+  element.textContent = message;
+  chatBox.appendChild(element);
   chatBox.scrollTop = chatBox.scrollHeight;
 }
 
-// ROBOT SPEAKING
 function speak(message) {
-  if (!("speechSynthesis" in window)) {
-    return;
-  }
+  if (!("speechSynthesis" in window)) return;
 
   window.speechSynthesis.cancel();
 
   const speech = new SpeechSynthesisUtterance(message);
-
   speech.lang = language.value;
   speech.rate = 0.80;
   speech.pitch = 1;
@@ -58,27 +55,18 @@ function speak(message) {
   window.speechSynthesis.speak(speech);
 }
 
-// STOP ROBOT SPEAKING
 if (stopBtn) {
   stopBtn.addEventListener("click", () => {
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-
+    window.speechSynthesis.cancel();
     robotStatus.textContent = "Speaking stopped.";
   });
 }
 
-// SEND MESSAGE TO JAYPRO AI
 async function askRobot() {
   const message = userInput.value.trim();
-
-  if (!message) {
-    return;
-  }
+  if (!message) return;
 
   addMessage(message, "user");
-
   userInput.value = "";
   sendBtn.disabled = true;
   robotStatus.textContent = "JAYPRO AI is thinking...";
@@ -86,278 +74,245 @@ async function askRobot() {
   try {
     const response = await fetch(API_URL + "/chat", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
+      headers: {"Content-Type": "application/json"},
       body: JSON.stringify({
-        message: message,
+        message,
         history: conversationHistory,
         language: language.value
       })
     });
 
     const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Unable to get a response.");
-    }
-
-    if (!data.reply) {
-      throw new Error("JAYPRO AI returned an empty answer.");
-    }
+    if (!response.ok) throw new Error(data.error || "Chat failed.");
+    if (!data.reply) throw new Error("No answer returned.");
 
     addMessage(data.reply, "bot");
 
     conversationHistory.push(
-      { role: "user", content: message },
-      { role: "assistant", content: data.reply }
+      {role: "user", content: message},
+      {role: "assistant", content: data.reply}
     );
-
     conversationHistory = conversationHistory.slice(-10);
 
     robotStatus.textContent = "JAYPRO AI is ready.";
-
     speak(data.reply);
 
   } catch (error) {
-    addMessage(
-      "Sorry, something went wrong: " + error.message,
-      "bot"
-    );
-
+    addMessage("Error: " + error.message, "bot");
     robotStatus.textContent = "Connection problem.";
   } finally {
     sendBtn.disabled = false;
-    userInput.focus();
   }
 }
 
-// SEND BUTTON
-if (sendBtn) {
-  sendBtn.addEventListener("click", askRobot);
-}
+sendBtn.addEventListener("click", askRobot);
 
-// PRESS ENTER TO SEND
-if (userInput) {
-  userInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      askRobot();
-    }
-  });
-}
+userInput.addEventListener("keydown", event => {
+  if (event.key === "Enter") askRobot();
+});
 
-// MICROPHONE / VOICE INPUT
-const SpeechRecognition =
-  window.SpeechRecognition || window.webkitSpeechRecognition;
+// VOICE INPUT FOR ANY TEXT BOX
+function startVoiceInput(target, button, statusElement) {
+  if (!SpeechRecognition) {
+    statusElement.textContent =
+      "Voice input is not supported by this browser. Try Chrome.";
+    return;
+  }
 
-if (SpeechRecognition && micBtn) {
+  if (recognition) {
+    recognition.stop();
+  }
+
   recognition = new SpeechRecognition();
-
-  recognition.continuous = false;
-  recognition.interimResults = false;
   recognition.lang = language.value;
+  recognition.continuous = false;
+  recognition.interimResults = true;
 
-  recognition.onstart = () => {
-    robotStatus.textContent = "Listening...";
-    micBtn.textContent = "🎤 LISTENING...";
+  activeVoiceTarget = target;
+
+  button.disabled = true;
+  button.textContent = "🎤 LISTENING...";
+
+  statusElement.textContent = "Listening. Please speak...";
+
+  recognition.onresult = event => {
+    let transcript = "";
+
+    for (let i = 0; i < event.results.length; i++) {
+      transcript += event.results[i][0].transcript;
+    }
+
+    activeVoiceTarget.value = transcript;
   };
 
-  recognition.onresult = (event) => {
-    const spokenText = event.results[0][0].transcript;
-
-    userInput.value = spokenText;
-    askRobot();
-  };
-
-  recognition.onerror = () => {
-    robotStatus.textContent = "Microphone error. Try again.";
-    micBtn.textContent = "🎤 TALK TO ROBOT";
+  recognition.onerror = event => {
+    statusElement.textContent =
+      "Microphone problem: " + event.error;
   };
 
   recognition.onend = () => {
-    micBtn.textContent = "🎤 TALK TO ROBOT";
+    button.disabled = false;
+
+    if (button === micBtn) {
+      button.textContent = "🎤 TALK TO ROBOT";
+    } else if (button === imageMicBtn) {
+      button.textContent = "🎤 SPEAK YOUR PROMPT";
+    } else {
+      button.textContent = "🎤 SPEAK YOUR QUESTION";
+    }
+
+    if (target === imagePrompt) {
+      statusElement.textContent = "Voice prompt ready.";
+    } else if (target === imageQuestion) {
+      statusElement.textContent = "Voice question ready.";
+    } else {
+      statusElement.textContent = "Voice input completed.";
+    }
   };
 
-  micBtn.addEventListener("click", () => {
-    recognition.lang = language.value;
-    recognition.start();
-  });
-
-} else if (micBtn) {
-  micBtn.disabled = true;
-  micBtn.textContent = "VOICE INPUT NOT SUPPORTED";
+  recognition.start();
 }
 
-// CHANGE LANGUAGE
-if (language) {
-  language.addEventListener("change", () => {
-    if (recognition) {
-      recognition.lang = language.value;
-    }
-  });
-}
+// CHAT MICROPHONE
+micBtn.addEventListener("click", () => {
+  startVoiceInput(userInput, micBtn, robotStatus);
+});
 
-// CREATE AN IMAGE
-if (generateImageBtn) {
-  generateImageBtn.addEventListener("click", async () => {
-    const prompt = imagePrompt.value.trim();
+// IMAGE PROMPT MICROPHONE
+imageMicBtn.addEventListener("click", () => {
+  startVoiceInput(imagePrompt, imageMicBtn, imageStatus);
+});
 
-    if (!prompt) {
-      imageStatus.textContent = "Please describe the image first.";
-      return;
-    }
+// IMAGE QUESTION MICROPHONE
+questionMicBtn.addEventListener("click", () => {
+  startVoiceInput(
+    imageQuestion,
+    questionMicBtn,
+    understandImageStatus
+  );
+});
 
-    generateImageBtn.disabled = true;
-    imageStatus.textContent = "JAYPRO AI is creating your image...";
-    generatedImage.style.display = "none";
+// CREATE IMAGE
+generateImageBtn.addEventListener("click", async () => {
+  const prompt = imagePrompt.value.trim();
 
-    try {
-      const response = await fetch(API_URL + "/generate-image", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          prompt: prompt
-        })
-      });
+  if (!prompt) {
+    imageStatus.textContent = "Please describe your image first.";
+    return;
+  }
 
-      const data = await response.json();
+  generateImageBtn.disabled = true;
+  imageStatus.textContent = "Creating your image...";
+  generatedImage.style.display = "none";
 
-      if (!response.ok) {
-        throw new Error(data.error || "Image generation failed.");
-      }
+  try {
+    const response = await fetch(API_URL + "/generate-image", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({prompt})
+    });
 
-      if (!data.image) {
-        throw new Error("No image was returned.");
-      }
+    const data = await response.json();
 
-      generatedImage.src = data.image;
-      generatedImage.style.display = "block";
+    if (!response.ok) throw new Error(data.error || "Generation failed.");
+    if (!data.image) throw new Error("No image returned.");
 
-      imageStatus.textContent = "Your image has been created!";
+    generatedImage.src = data.image;
+    generatedImage.style.display = "block";
+    imageStatus.textContent = "Your image has been created!";
 
-    } catch (error) {
-      imageStatus.textContent =
-        "Image error: " + error.message;
-    } finally {
-      generateImageBtn.disabled = false;
-    }
-  });
-}
+  } catch (error) {
+    imageStatus.textContent = "Image error: " + error.message;
+  } finally {
+    generateImageBtn.disabled = false;
+  }
+});
 
-// READ IMAGE FILE FROM PHONE
-if (imageFile) {
-  imageFile.addEventListener("change", () => {
-    const file = imageFile.files[0];
+// SELECT IMAGE
+imageFile.addEventListener("change", () => {
+  const file = imageFile.files[0];
 
-    selectedImageData = null;
-    imagePreview.style.display = "none";
-    imageAnswer.style.display = "none";
+  selectedImageData = null;
+  imagePreview.style.display = "none";
+  imageAnswer.style.display = "none";
 
-    if (!file) {
-      understandImageStatus.textContent = "Waiting for an image.";
-      return;
-    }
+  if (!file) return;
 
-    const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp"
-    ];
+  const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
 
-    if (!allowedTypes.includes(file.type)) {
-      understandImageStatus.textContent =
-        "Please select a JPG, PNG or WEBP image.";
-      imageFile.value = "";
-      return;
-    }
+  if (!allowedTypes.includes(file.type)) {
+    understandImageStatus.textContent = "Choose JPG, PNG or WEBP.";
+    imageFile.value = "";
+    return;
+  }
 
-    if (file.size > 3.5 * 1024 * 1024) {
-      understandImageStatus.textContent =
-        "Image is too large. Please choose an image smaller than 3.5 MB.";
-      imageFile.value = "";
-      return;
-    }
-
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      selectedImageData = reader.result;
-
-      imagePreview.src = selectedImageData;
-      imagePreview.style.display = "block";
-
-      understandImageStatus.textContent =
-        "Image selected. You can now ask JAYPRO AI about it.";
-    };
-
-    reader.onerror = () => {
-      understandImageStatus.textContent =
-        "Could not read this image. Please try another one.";
-    };
-
-    reader.readAsDataURL(file);
-  });
-}
-
-// ASK JAYPRO AI TO UNDERSTAND THE IMAGE
-if (understandImageBtn) {
-  understandImageBtn.addEventListener("click", async () => {
-    if (!selectedImageData) {
-      understandImageStatus.textContent =
-        "Please select an image first.";
-      return;
-    }
-
-    const question =
-      imageQuestion.value.trim() ||
-      "Describe this image in simple language.";
-
-    understandImageBtn.disabled = true;
+  if (file.size > 3.5 * 1024 * 1024) {
     understandImageStatus.textContent =
-      "JAYPRO AI is analyzing your image...";
+      "Choose an image smaller than 3.5 MB.";
+    imageFile.value = "";
+    return;
+  }
 
-    imageAnswer.style.display = "none";
+  const reader = new FileReader();
 
-    try {
-      const response = await fetch(API_URL + "/understand-image", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          image: selectedImageData,
-          question: question
-        })
-      });
+  reader.onload = () => {
+    selectedImageData = reader.result;
+    imagePreview.src = selectedImageData;
+    imagePreview.style.display = "block";
+    understandImageStatus.textContent = "Image selected. Ask your question.";
+  };
 
-      const data = await response.json();
+  reader.onerror = () => {
+    understandImageStatus.textContent = "Could not read the image.";
+  };
 
-      if (!response.ok) {
-        throw new Error(data.error || "Image analysis failed.");
-      }
+  reader.readAsDataURL(file);
+});
 
-      if (!data.answer) {
-        throw new Error("No answer was returned.");
-      }
+// ANALYZE IMAGE
+understandImageBtn.addEventListener("click", async () => {
+  if (!selectedImageData) {
+    understandImageStatus.textContent = "Please select an image first.";
+    return;
+  }
 
-      imageAnswer.textContent = data.answer;
-      imageAnswer.style.display = "block";
+  const question = imageQuestion.value.trim() ||
+    "Describe this image in simple language.";
 
-      understandImageStatus.textContent =
-        "Image analysis completed.";
+  understandImageBtn.disabled = true;
+  understandImageStatus.textContent = "Analyzing your image...";
+  imageAnswer.style.display = "none";
 
-      speak(data.answer);
+  try {
+    const response = await fetch(API_URL + "/understand-image", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        image: selectedImageData,
+        question
+      })
+    });
 
-    } catch (error) {
-      understandImageStatus.textContent =
-        "Analysis error: " + error.message;
-    } finally {
-      understandImageBtn.disabled = false;
-    }
-  });
-}
+    const data = await response.json();
+
+    if (!response.ok) throw new Error(data.error || "Analysis failed.");
+    if (!data.answer) throw new Error("No answer returned.");
+
+    imageAnswer.textContent = data.answer;
+    imageAnswer.style.display = "block";
+    understandImageStatus.textContent = "Analysis completed.";
+    speak(data.answer);
+
+  } catch (error) {
+    understandImageStatus.textContent =
+      "Analysis error: " + error.message;
+  } finally {
+    understandImageBtn.disabled = false;
+  }
+});
+
+language.addEventListener("change", () => {
+  if (recognition) recognition.lang = language.value;
+});
 
 robotStatus.textContent = "Hello! JAYPRO AI is ready.";
