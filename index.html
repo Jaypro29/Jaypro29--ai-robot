@@ -1,0 +1,72 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JAYPRO AI ROBOT</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+  <main class="robot-container">
+
+    <header>
+      <h1>JAYPRO AI</h1>
+      <p>YOUR PERSONAL AI ASSISTANT</p>
+      <span class="online">● ONLINE</span>
+    </header>
+
+    <section class="robot-face">
+      <div class="robot-head">
+        <div class="eyes">
+          <span></span>
+          <span></span>
+        </div>
+        <div class="robot-mouth"></div>
+      </div>
+      <p id="robotStatus">Hello! I am ready to talk.</p>
+    </section>
+
+    <section id="chatBox" class="chat-box">
+      <div class="bot-message">
+        Hello! I am JAYPRO AI. Ask me anything!
+      </div>
+    </section>
+
+    <section class="controls">
+
+      <select id="language">
+        <option value="en-US">English</option>
+        <option value="sw-TZ">Kiswahili</option>
+      </select>
+
+      <div class="input-area">
+        <input
+          id="userInput"
+          type="text"
+          placeholder="Ask your robot..."
+        >
+        <button id="sendBtn">SEND</button>
+      </div>
+
+      <button id="micBtn" class="mic-button">
+        🎤 TALK TO ROBOT
+      </button>
+
+      <button id="stopBtn" class="stop-button">
+        STOP SPEAKING
+      </button>
+
+    </section>
+
+    <footer>
+      POWERED BY JAYPRO TECHNOLOGY
+    </footer>
+
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
