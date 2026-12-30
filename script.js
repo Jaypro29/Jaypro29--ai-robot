@@ -1,4 +1,6 @@
-const API_URL = "https://jaypro-ai-backend.jassonjulius475.workers.dev/chat";
+
+const API_URL =
+  "https://jaypro-ai-backend.jassonjulius475.workers.dev/chat";
 
 const chatBox = document.getElementById("chatBox");
 const userInput = document.getElementById("userInput");
@@ -10,31 +12,45 @@ const robotStatus = document.getElementById("robotStatus");
 
 let conversation = [];
 let recognition = null;
+let isListening = false;
 
 function addMessage(message, type) {
   const div = document.createElement("div");
-  div.className = type === "user" ? "user-message" : "bot-message";
+
+  div.className =
+    type === "user" ? "user-message" : "bot-message";
+
   div.textContent = message;
+
   chatBox.appendChild(div);
   chatBox.scrollTop = chatBox.scrollHeight;
 }
 
 function speak(message) {
-  if (!("speechSynthesis" in window)) return;
+  if (!("speechSynthesis" in window)) {
+    robotStatus.textContent = "Voice output is unavailable.";
+    return;
+  }
 
   speechSynthesis.cancel();
 
   const speech = new SpeechSynthesisUtterance(message);
+
   speech.lang = language.value;
-  speech.rate = 1;
+  speech.rate = 0.80;
   speech.pitch = 1;
+  speech.volume = 1;
 
   speech.onstart = () => {
-    robotStatus.textContent = "Robot is speaking...";
+    robotStatus.textContent = "JAYPRO AI is speaking...";
   };
 
   speech.onend = () => {
     robotStatus.textContent = "Ready to talk.";
+  };
+
+  speech.onerror = () => {
+    robotStatus.textContent = "Voice playback problem.";
   };
 
   speechSynthesis.speak(speech);
@@ -42,11 +58,13 @@ function speak(message) {
 
 async function askRobot() {
   const question = userInput.value.trim();
-  if (!question) return;
+
+  if (!question || sendBtn.disabled) return;
 
   addMessage(question, "user");
+
   userInput.value = "";
-  robotStatus.textContent = "Thinking...";
+  robotStatus.textContent = "JAYPRO AI is thinking...";
   sendBtn.disabled = true;
 
   try {
@@ -65,11 +83,13 @@ async function askRobot() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "AI service unavailable");
+      throw new Error(
+        data.error || "AI service unavailable."
+      );
     }
 
     if (!data.reply) {
-      throw new Error("No answer received");
+      throw new Error("No answer received.");
     }
 
     conversation.push(
@@ -80,9 +100,8 @@ async function askRobot() {
     conversation = conversation.slice(-12);
 
     addMessage(data.reply, "bot");
-    speak(data.reply);
 
-    robotStatus.textContent = "Ready to talk.";
+    speak(data.reply);
 
   } catch (error) {
     addMessage(
@@ -91,7 +110,8 @@ async function askRobot() {
     );
 
     robotStatus.textContent = "Connection problem.";
-    console.error("Robot error:", error);
+
+    console.error("JAYPRO AI error:", error);
 
   } finally {
     sendBtn.disabled = false;
@@ -100,12 +120,17 @@ async function askRobot() {
 
 sendBtn.addEventListener("click", askRobot);
 
-userInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") askRobot();
+userInput.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    askRobot();
+  }
 });
 
 stopBtn.addEventListener("click", () => {
-  speechSynthesis.cancel();
+  if ("speechSynthesis" in window) {
+    speechSynthesis.cancel();
+  }
+
   robotStatus.textContent = "Speaking stopped.";
 });
 
@@ -120,12 +145,16 @@ if (SpeechRecognition) {
   recognition.interimResults = false;
 
   recognition.onstart = () => {
+    isListening = true;
     robotStatus.textContent = "Listening...";
     micBtn.textContent = "🎙 LISTENING...";
   };
 
-  recognition.onresult = (event) => {
-    userInput.value = event.results[0][0].transcript;
+  recognition.onresult = event => {
+    const spokenText =
+      event.results[0][0].transcript;
+
+    userInput.value = spokenText;
     askRobot();
   };
 
@@ -134,10 +163,13 @@ if (SpeechRecognition) {
   };
 
   recognition.onend = () => {
+    isListening = false;
     micBtn.textContent = "🎤 TALK TO ROBOT";
   };
 
   micBtn.addEventListener("click", () => {
+    if (isListening) return;
+
     recognition.lang = language.value;
 
     try {
